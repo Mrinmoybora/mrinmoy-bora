@@ -7,7 +7,7 @@ const tabs=['Overview','Personal details','Research interests','Publications','E
 function status(s='',kind=''){ $('#status').textContent=s; $('#status').className=kind; }
 function state(){ $('#dirty').hidden=!dirty; $('#save').disabled=busy||!dirty; $('#reload').disabled=busy; $('#logout').disabled=busy; }
 function change(){dirty=true;state();}
-function lock(v){busy=v;state(); $('#workspace').querySelectorAll('input,textarea,button').forEach(e=>e.disabled=v); if(!v)state();}
+function lock(v){busy=v;state(); $('#workspace').querySelectorAll('input,textarea,select,button').forEach(e=>e.disabled=v); if(!v)state();}
 async function api(url,method='GET',body){
  if(!url.startsWith('https://api.github.com/'))throw Error('Unexpected API destination.');
  const r=await fetch(url,{method,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',redirect:'error'});
@@ -28,8 +28,77 @@ function nameSet(v){const h=q('.hero h1');h.textContent=v;const dot=source.creat
 function profile(p){field(p,'Full name',q('.brand>span:nth-child(2)').firstChild.textContent.trim(),nameSet);textField(p,'Professional title',q('.hero-role'));const aff=q('.hero-affiliation');field(p,'Affiliation',aff.innerHTML.replace(/<br\s*\/?\s*>/gi,'\n').replace(/<[^>]*>/g,''),v=>{aff.replaceChildren();v.split('\n').forEach((line,i)=>{if(i)aff.append(source.createElement('br'));aff.append(source.createTextNode(line));});},true);textField(p,'Short introduction',q('.intro'),true);textField(p,'About heading',q('#about .lead'),true);qa('#about>div:nth-child(2)>p').forEach((e,i)=>textField(p,'Biography paragraph '+(i+1),e,true));qa('#about .detail strong').forEach((e,i)=>textField(p,['Current affiliation','Location'][i]||'Detail',e));const mail=q('.contact-links a[href^="mailto:"]');field(p,'Public email',mail?.querySelector('strong')?.textContent,v=>{mail.setAttribute('href','mailto:'+v.trim());mail.querySelector('strong').textContent=v;});const orcid=q('.contact-links a[href*="orcid.org"]');field(p,'ORCID iD (16 digits with hyphens)',orcid?.querySelector('strong')?.textContent,v=>{v=v.trim();qa('a[href*="orcid.org"]').forEach(a=>a.setAttribute('href','https://orcid.org/'+v));orcid.querySelector('strong').textContent=v;const a=q('.orcid');const textNode=a&&[...a.childNodes].find(n=>n.nodeType===3&&n.textContent.includes('ORCID'));if(textNode)textNode.textContent=' ORCID '+v+' ';const ld=q('script[type="application/ld+json"]');try{const x=JSON.parse(ld.textContent);x.mainEntity.sameAs=(x.mainEntity.sameAs||[]).map(u=>u.includes('orcid.org')?'https://orcid.org/'+v:u);ld.textContent=JSON.stringify(x).replace(/</g,'\\u003c');}catch{}});}
 function addEl(parent,tag,cls,text){const e=source.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;parent.append(e);return e;}
 function list(p,config){const parent=q(config.parent);if(!parent){p.append(node('p','','Section not found in homepage.'));return;}const items=[...parent.querySelectorAll(config.selector)];items.forEach((item,i)=>{const card=node('div','item'),top=node('div','item-top');top.append(node('h3','',config.label+' '+(i+1)),btn('Remove',()=>{if(confirm('Remove this '+config.label.toLowerCase()+'?')){item.remove();change();render();}},'danger'));card.append(top);config.edit(card,item);const actions=node('div','actions');if(i>0)actions.append(btn('Move up',()=>{parent.insertBefore(item,items[i-1]);change();render();}));if(i<items.length-1)actions.append(btn('Move down',()=>{parent.insertBefore(items[i+1],item);change();render();}));card.append(actions);p.append(card);});p.append(btn('+ Add '+config.label,()=>{config.add(parent);change();render();},'primary'));}
-function pubEdit(p,e){textField(p,'Journal and publication year',e.querySelector('.journal'));textField(p,'Paper title',e.querySelector('h3'),true);textField(p,'Authors',e.querySelector('div>p:not(.journal)'));textField(p,'Year badge',e.querySelector('.year'));const button=e.querySelector('.copy'),link=e.querySelector('.pub-links a');field(p,'DOI (without https://doi.org/)',button.dataset.doi,v=>{v=v.trim().replace(/^https?:\/\/doi\.org\//i,'');button.dataset.doi=v;link.href='https://doi.org/'+v;});}
-function pubAdd(p){const a=addEl(p,'article','pub');addEl(a,'span','pub-number','00');const d=addEl(a,'div');addEl(d,'p','journal','Journal · 2026');addEl(d,'h3','','New paper title');addEl(d,'p','','Authors');const links=addEl(d,'div','pub-links'),l=addEl(links,'a','','Read paper ↗');l.href='https://doi.org/';l.target='_blank';l.rel='noopener noreferrer';const b=addEl(links,'button','copy','Copy DOI');b.type='button';b.dataset.doi='';addEl(a,'span','year','2026');}
+// DOI is optional. Keep a single DOI value across the editor and public links.
+function normalizeDOI(value) {
+    let doi = String(value ?? '').trim()
+        .replace(/^doi:\s*/i, '')
+        .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+        .trim();
+    return /^(?:n\/?a|none|not applicable|[-–—])$/i.test(doi) ? '' : doi;
+}
+function validDOI(doi) {
+    return /^10\.\d{4,9}\/\S+$/.test(doi);
+}
+function doiURL(doi) {
+    return 'https://doi.org/' + doi.split('/').map(encodeURIComponent).join('/');
+}
+function publicationDOI(paper) {
+    const details = paper.querySelector('.academic-publication-details');
+    const stored = normalizeDOI(details?.dataset.doi);
+    const old = normalizeDOI(paper.querySelector('.pub-links .copy')?.dataset.doi);
+    const link = [...paper.querySelectorAll('.pub-links a')].find(a =>
+        /^https?:\/\/(?:dx\.)?doi\.org(?:\/|$)/i.test(a.getAttribute('href') || ''));
+    return stored || old || normalizeDOI(link?.getAttribute('href'));
+}
+function syncPublicationDOI(paper, value) {
+    const doi = normalizeDOI(value);
+    let links = paper.querySelector('.pub-links');
+    if (!links) {
+        const body = paper.querySelector('h3')?.parentElement || paper;
+        links = addEl(body, 'div', 'pub-links');
+    }
+    // Preserve all PDFs and unrelated official links.
+    links.querySelectorAll('a').forEach(a => {
+        if (a.classList.contains('publication-doi-link') ||
+            /^https?:\/\/(?:dx\.)?doi\.org(?:\/|$)/i.test(a.getAttribute('href') || '')) {
+            a.remove();
+        }
+    });
+    links.querySelectorAll('.copy').forEach(b => b.remove());
+    if (!validDOI(doi)) return;
+    const link = source.createElement('a');
+    link.className = 'publication-doi-link';
+    link.textContent = 'Read paper ↗';
+    link.setAttribute('href', doiURL(doi));
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const button = source.createElement('button');
+    button.className = 'copy';
+    button.type = 'button';
+    button.textContent = 'Copy DOI';
+    button.dataset.doi = doi;
+    links.prepend(link, button);
+}
+function pubEdit(p,e) {
+    textField(p, 'Journal and publication year (optional)', e.querySelector('.journal'));
+    textField(p, 'Publication title (required)', e.querySelector('h3'), true);
+    textField(p, 'Authors (optional)', e.querySelector('div>p:not(.journal)'));
+    textField(p, 'Year badge (optional)', e.querySelector('.year'));
+    // The DOI is edited only in Academic Publication Details below.
+    if (!e.querySelector('.pub-links')) {
+        addEl(e.querySelector('h3')?.parentElement || e, 'div', 'pub-links');
+    }
+}
+function pubAdd(p) {
+    const a = addEl(p, 'article', 'pub');
+    addEl(a, 'span', 'pub-number', '00');
+    const d = addEl(a, 'div');
+    addEl(d, 'p', 'journal', '');
+    addEl(d, 'h3', '', '');
+    addEl(d, 'p', '', '');
+    addEl(d, 'div', 'pub-links');
+    addEl(a, 'span', 'year', '');
+}
 function timelineEdit(p,e){let t=e.querySelector('time');if(!t){t=source.createElement('time');e.prepend(t);}textField(p,'Date / period',t);textField(p,'Title',e.querySelector('h3'),true);textField(p,'Institution / details',e.querySelector('p'),true);}
 function timelineAdd(p,cls=''){const a=addEl(p,'article',cls);addEl(a,'time','','2026');addEl(a,'h3','','New entry');addEl(a,'p','','Institution / details');}
 const configs={
@@ -45,7 +114,37 @@ function overview(p){const g=node('div','grid');[['Publications','.pub'],['Prese
 function assets(p){p.append(node('p','','Replace the existing public files. Uploads are committed separately from text edits. Remove private information from your CV before uploading.'));
  for(const [label,path,accept] of [['Profile photograph','public/assets/profile.jpg','image/jpeg'],['CV (PDF)','public/assets/Mrinmoy-Bora-CV.pdf','application/pdf']]){const c=node('div','item');c.append(node('h3','',label));if(accept==='image/jpeg'){const im=node('img','asset-preview');im.src='../assets/profile.jpg';im.alt='Current public photograph';c.append(im);}else{const a=node('a','','Open current public CV ↗');a.href='../assets/Mrinmoy-Bora-CV.pdf';a.target='_blank';a.rel='noopener';c.append(a);}const i=node('input');i.type='file';i.accept=accept;c.append(i,btn('Upload and publish',async()=>{if(busy)return;const f=i.files[0];if(!f){status('Choose a file first.','error');return;}if(f.size>5*1024*1024){status('File must be 5 MB or smaller.','error');return;}if(!confirm('Replace the public '+label+' in GitHub?'))return;lock(true);try{const bytes=new Uint8Array(await f.arrayBuffer());if(accept==='image/jpeg'&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255))throw Error('Choose a valid JPEG (.jpg) image.');if(accept==='application/pdf'&&new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw Error('Choose a valid PDF.');const old=await api(urlFor(path)+'?ref='+BRANCH);await api(urlFor(path),'PUT',{message:'Update '+label,content:to64(bytes),sha:old.sha,branch:BRANCH});i.value='';status(label+' saved to GitHub. Check Render for deployment.','ok');}catch(e){status(e.message,'error');}finally{lock(false);}},'primary'));p.append(c);}}
 function render(){if(!source)return;const nav=$('#tabs');clear(nav);tabs.forEach(t=>{const b=btn(t,()=>{if(busy)return;current=t;render();});b.setAttribute('aria-current',String(t===current));nav.append(b);});$('#heading').textContent=current;$('#subtitle').textContent=current==='Overview'?'Manage your academic profile from one place.':current==='Photo & CV'?'Replace your public assets.':'Edit the fields below and publish when ready.';const p=$('#content');clear(p);if(current==='Overview')overview(p);else if(current==='Personal details')profile(p);else if(current==='Photo & CV')assets(p);else list(p,configs[current]);state();}
-function prepare(){const email=q('.contact-links a[href^="mailto:"]')?.querySelector('strong')?.textContent||'';if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('Enter a valid public email in Personal details.');const orcid=q('.contact-links a[href*="orcid.org"]')?.querySelector('strong')?.textContent||'';if(!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(orcid))throw Error('Enter a valid ORCID iD in Personal details.');qa('.pub').forEach((e,i)=>{if(!e.querySelector('h3').textContent.trim()||!/^10\.\d{4,9}\/\S+$/.test(e.querySelector('.copy').dataset.doi))throw Error('Publication '+(i+1)+' needs a title and a valid DOI.');e.querySelector('.pub-number').textContent=String(i+1).padStart(2,'0');});const stats=qa('.stats strong');if(stats[0])stats[0].textContent=String(qa('.pub').length).padStart(2,'0');if(stats[1])stats[1].textContent=String(qa('.activity-grid>div:first-child .event').length).padStart(2,'0');return '<!DOCTYPE html>\n'+source.documentElement.outerHTML+'\n';}
+function prepare() {
+    const email = q('.contact-links a[href^="mailto:"]')?.querySelector('strong')?.textContent || '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw Error('Enter a valid public email in Personal details.');
+    }
+    const orcid = q('.contact-links a[href*="orcid.org"]')?.querySelector('strong')?.textContent || '';
+    if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(orcid)) {
+        throw Error('Enter a valid ORCID iD in Personal details.');
+    }
+    const papers = qa('.pub');
+    // Validate all entries before changing the published HTML.
+    papers.forEach((e,i) => {
+        if (!e.querySelector('h3')?.textContent.trim()) {
+            throw Error('Publication ' + (i+1) + ' needs a title.');
+        }
+        const doi = publicationDOI(e);
+        if (doi && !validDOI(doi)) {
+            throw Error('Publication ' + (i+1) + ': enter a valid DOI or leave it blank.');
+        }
+    });
+    papers.forEach((e,i) => {
+        const doi = publicationDOI(e);
+        syncPublicationDOI(e, doi);
+        const number = e.querySelector('.pub-number');
+        if (number) number.textContent = String(i+1).padStart(2,'0');
+    });
+    const stats = qa('.stats strong');
+    if (stats[0]) stats[0].textContent = String(papers.length).padStart(2,'0');
+    if (stats[1]) stats[1].textContent = String(qa('.activity-grid>div:first-child .event').length).padStart(2,'0');
+    return '<!DOCTYPE html>\n' + source.documentElement.outerHTML + '\n';
+}
 $('#login-form').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;token=$('#token').value.trim();$('#token').value='';if(!token.startsWith('github_pat_')){token='';status('Use a fine-grained GitHub token beginning with github_pat_.','error');return;}busy=true;const b=e.currentTarget.querySelector('button');b.disabled=true;try{const user=await api('https://api.github.com/user');if(user.login.toLowerCase()!=='mrinmoybora')throw Error('Sign in with the repository owner account.');const repo=await api(base);if(repo.permissions?.push===false)throw Error('This account cannot write to the repository.');await load();$('#identity').textContent='Connected as '+user.login;$('#login').hidden=true;$('#workspace').hidden=false;status('Connected. Loaded the latest homepage from GitHub.','ok');}catch(err){token='';source=null;status(err.message,'error');}finally{busy=false;b.disabled=false;state();}});
 $('#save').addEventListener('click',async()=>{if(busy||!dirty)return;try{const html=prepare();if(!confirm('Publish these edits to GitHub? Render will redeploy if auto-deploy is enabled.'))return;lock(true);const result=await api(urlFor(HOME),'PUT',{message:'Update academic website from admin dashboard',content:to64(new TextEncoder().encode(html)),sha,branch:BRANCH});sha=result.content.sha;dirty=false;status('Changes saved to GitHub. Check the Render deployment before viewing the live site.','ok');}catch(e){status(e.message,'error');}finally{lock(false);}});
 $('#reload').addEventListener('click',async()=>{if(busy||dirty&&!confirm('Discard unpublished edits and reload from GitHub?'))return;lock(true);try{await load();status('Latest homepage loaded.','ok');}catch(e){status(e.message,'error');}finally{lock(false);}});
@@ -227,7 +326,7 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
         },
         {
             key: "doi",
-            label: "DOI"
+            label: "DOI (optional)"
         },
         {
             key: "status",
@@ -276,6 +375,8 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
             values[field.key] =
                 saved?.dataset[field.key] || "";
         });
+        // Migrate the DOI from older publications without metadata.
+        values.doi = publicationDOI(paper);
 
         const panel = createElement("div", "item");
 
@@ -414,23 +515,15 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
             addDetail("E-ISSN", values.eissn);
             addDetail("ISBN", values.isbn);
 
-            const doi = (values.doi || "")
-                .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")
-                .replace(/^doi:\s*/i, "")
-                .trim();
+            const doi = normalizeDOI(values.doi);
+            details.dataset.doi = doi;
 
-            if (doi) {
-                const validDOI =
-                    /^10\.\d{4,9}\/\S+$/.test(doi);
-
-                addDetail(
-                    "DOI",
-                    doi,
-                    validDOI
-                        ? "https://doi.org/" + doi
-                        : null
-                );
+            if (doi && validDOI(doi)) {
+                addDetail("DOI", doi, doiURL(doi));
             }
+
+            // A blank DOI removes only the DOI links, not the attached PDF.
+            syncPublicationDOI(paper, doi);
 
             addDetail("Location", values.location);
             addDetail("Indexing", values.indexing);
@@ -455,6 +548,8 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
             const links = paper.querySelector(
                 ".pub-links"
             );
+
+            if (!details.children.length) details.hidden = true;
 
             if (links) {
                 links.before(details);
@@ -531,7 +626,7 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
 
             input.value = values[field.key];
 
-            input.addEventListener("change", () => {
+            input.addEventListener(field.options ? "change" : "input", () => {
 
                 values[field.key] = input.value.trim();
 
@@ -562,6 +657,11 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
 
         saveButton.addEventListener("click", () => {
             updatePublication();
+            const doi = normalizeDOI(values.doi);
+            if (doi && !validDOI(doi)) {
+                status("Enter a valid DOI or leave the DOI field blank.", "error");
+                return;
+            }
 
             status(
                 "Publication details saved in draft. " +
