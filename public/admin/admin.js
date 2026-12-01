@@ -51,3 +51,86 @@ $('#save').addEventListener('click',async()=>{if(busy||!dirty)return;try{const h
 $('#reload').addEventListener('click',async()=>{if(busy||dirty&&!confirm('Discard unpublished edits and reload from GitHub?'))return;lock(true);try{await load();status('Latest homepage loaded.','ok');}catch(e){status(e.message,'error');}finally{lock(false);}});
 $('#logout').addEventListener('click',()=>{if(busy||dirty&&!confirm('Discard unpublished edits and sign out?'))return;token='';source=null;sha='';dirty=false;current='Overview';clear($('#content'));$('#identity').textContent='';$('#workspace').hidden=true;$('#login').hidden=false;status('Signed out. Token cleared from this page.','ok');});
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+/* PUBLICATION PDF UPGRADE — append once to public/admin/admin.js */
+(() => {
+  const config = configs['Publications'];
+  const originalEdit = config.edit;
+  const maxBytes = 5 * 1024 * 1024;
+  const folder = 'assets/publications/';
+  const safePath = /^assets\/publications\/[a-z0-9-]+\.pdf$/;
+
+  config.edit = function (card, paper) {
+    originalEdit(card, paper);
+    const links = paper.querySelector('.pub-links');
+    const existing = paper.querySelector('a.publication-pdf-view');
+    const currentPath = existing?.getAttribute('href') || '';
+    const hasPDF = safePath.test(currentPath);
+    const box = node('div', 'item');
+    box.append(node('h3', '', 'Publication PDF'));
+    box.append(node('p', 'hint', 'Upload a PDF (maximum 5 MB) that you have permission to share publicly. Then click Publish changes to display the links on your website.'));
+    if (hasPDF) {
+      const a = node('a', '', 'Open attached PDF ↗');
+      a.href = '../' + currentPath;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      box.append(a);
+    } else {
+      box.append(node('p', 'hint', 'No PDF attached.'));
+    }
+    const input = node('input');
+    input.type = 'file';
+    input.accept = '.pdf,application/pdf';
+    input.setAttribute('aria-label', 'Choose publication PDF');
+    box.append(input);
+    const actions = node('div', 'actions');
+    actions.append(btn(hasPDF ? 'Replace PDF' : 'Upload PDF', async () => {
+      if (busy) return;
+      const file = input.files[0];
+      if (!file) { status('Choose a PDF first.', 'error'); return; }
+      if (file.size > maxBytes || file.size < 5) {
+        status('Choose a nonempty PDF no larger than 5 MB.', 'error'); return;
+      }
+      if (!confirm('This PDF will be stored in your public GitHub repository immediately. Confirm that you have permission to distribute it.')) return;
+      lock(true);
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!/\.pdf$/i.test(file.name) || new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') {
+          throw Error('Choose a valid .pdf file.');
+        }
+        const slug = (paper.querySelector('h3')?.textContent || 'paper')
+          .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'paper';
+        const path = folder + slug + '-' + crypto.randomUUID() + '.pdf';
+        await api(urlFor('public/' + path), 'PUT', {
+          message: 'Upload publication PDF: ' + slug,
+          content: to64(bytes), branch: BRANCH
+        });
+        links.querySelectorAll('.publication-pdf-view, .publication-pdf-download').forEach(a => a.remove());
+        const view = addEl(links, 'a', 'publication-pdf-view', 'View PDF ↗');
+        view.setAttribute('href', path);
+        view.target = '_blank';
+        view.rel = 'noopener noreferrer';
+        const download = addEl(links, 'a', 'publication-pdf-download', 'Download PDF ↓');
+        download.setAttribute('href', path);
+        download.setAttribute('download', slug + '.pdf');
+        change();
+        status('PDF saved to GitHub. Click Publish changes to make the new links visible after Render deploys.', 'ok');
+      } catch (error) {
+        status(error.message, 'error');
+      } finally {
+        lock(false);
+        // Rebuild only after success; keep the selected file if the request failed.
+        if (paper.querySelector('.publication-pdf-view')?.getAttribute('href') !== (existing?.getAttribute('href'))) render();
+      }
+    }, 'primary'));
+    if (hasPDF) {
+      actions.append(btn('Remove PDF links', () => {
+        if (busy || !confirm('Remove the PDF links from the website? The uploaded file remains public in GitHub until separately deleted.')) return;
+        links.querySelectorAll('.publication-pdf-view, .publication-pdf-download').forEach(a => a.remove());
+        change(); render();
+        status('PDF links removed from draft. Click Publish changes to update the website.', 'ok');
+      }, 'danger'));
+    }
+    box.append(actions);
+    card.append(box);
+  };
+})();
