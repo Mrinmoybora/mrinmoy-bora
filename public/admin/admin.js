@@ -166,7 +166,7 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
     const hasPDF = safePath.test(currentPath);
     const box = node('div', 'item');
     box.append(node('h3', '', 'Publication PDF'));
-    box.append(node('p', 'hint', 'Upload a PDF (maximum 5 MB) that you have permission to share publicly. Then click Publish changes to display the links on your website.'));
+    box.append(node('p', 'hint', 'Upload a PDF (maximum 100 MB) that you have permission to share publicly. Then click Publish changes to display the links on your website.'));
     if (hasPDF) {
       const a = node('a', '', 'Open attached PDF ↗');
       a.href = '../' + currentPath;
