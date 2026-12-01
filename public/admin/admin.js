@@ -134,3 +134,445 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
     card.append(box);
   };
 })();
+
+/* =====================================================
+   ACADEMIC PUBLICATION MANAGEMENT UPGRADE
+   Append to public/admin/admin.js
+   ===================================================== */
+
+(() => {
+    const config = configs['Publications'];
+
+    if (!config || config.academicUpgradeInstalled) return;
+
+    config.academicUpgradeInstalled = true;
+
+    const originalEdit = config.edit;
+
+    const categories = [
+        "Research Paper",
+        "Review Article",
+        "Book Chapter",
+        "Book",
+        "Conference Paper",
+        "Conference Presentation",
+        "Poster Presentation",
+        "Preprint",
+        "Thesis",
+        "Other"
+    ];
+
+    const months = [
+        "January", "February", "March", "April",
+        "May", "June", "July", "August",
+        "September", "October", "November", "December"
+    ];
+
+    const statuses = [
+        "Published",
+        "Accepted",
+        "In Press",
+        "Communicated",
+        "Presented",
+        "Preprint"
+    ];
+
+    const fields = [
+        {
+            key: "category",
+            label: "Publication Category",
+            options: categories
+        },
+        {
+            key: "venue",
+            label: "Journal / Book / Conference Name"
+        },
+        {
+            key: "publisher",
+            label: "Publisher / Organizer"
+        },
+        {
+            key: "month",
+            label: "Publication Month",
+            options: months
+        },
+        {
+            key: "year",
+            label: "Publication Year",
+            type: "number"
+        },
+        {
+            key: "volume",
+            label: "Volume"
+        },
+        {
+            key: "issue",
+            label: "Issue"
+        },
+        {
+            key: "pages",
+            label: "Pages / Article Number"
+        },
+        {
+            key: "issn",
+            label: "ISSN"
+        },
+        {
+            key: "eissn",
+            label: "E-ISSN"
+        },
+        {
+            key: "isbn",
+            label: "ISBN"
+        },
+        {
+            key: "doi",
+            label: "DOI"
+        },
+        {
+            key: "status",
+            label: "Publication Status",
+            options: statuses
+        },
+        {
+            key: "location",
+            label: "Conference Location"
+        },
+        {
+            key: "website",
+            label: "Official Publication URL",
+            type: "url"
+        },
+        {
+            key: "indexing",
+            label: "Indexing (Scopus, Web of Science, etc.)"
+        }
+    ];
+
+    function createElement(tag, className, content) {
+        const el = document.createElement(tag);
+
+        if (className) el.className = className;
+
+        if (content !== undefined) {
+            el.textContent = content;
+        }
+
+        return el;
+    }
+
+    config.edit = function(card, paper) {
+
+        // Preserve the original editor and PDF upload.
+        originalEdit.apply(this, arguments);
+
+        const saved = paper.querySelector(
+            ".academic-publication-details"
+        );
+
+        const values = {};
+
+        fields.forEach(field => {
+            values[field.key] =
+                saved?.dataset[field.key] || "";
+        });
+
+        const panel = createElement("div", "item");
+
+        panel.style.marginTop = "20px";
+        panel.style.padding = "16px";
+        panel.style.border = "1px solid #d5dce5";
+        panel.style.borderRadius = "8px";
+
+        panel.append(
+            createElement(
+                "h3",
+                "",
+                "Academic Publication Details"
+            )
+        );
+
+        panel.append(
+            createElement(
+                "p",
+                "hint",
+                "Complete the relevant fields only. " +
+                "Leave unnecessary fields empty."
+            )
+        );
+
+        const grid = createElement("div");
+
+        grid.style.display = "grid";
+        grid.style.gridTemplateColumns =
+            "repeat(auto-fit, minmax(180px, 1fr))";
+        grid.style.gap = "14px";
+
+        function updatePublication() {
+
+            paper.querySelector(
+                ".academic-publication-details"
+            )?.remove();
+
+            paper.classList.add(
+                "academic-publication-entry"
+            );
+
+            const details = createElement(
+                "div",
+                "academic-publication-details"
+            );
+
+            fields.forEach(field => {
+                details.dataset[field.key] =
+                    values[field.key] || "";
+            });
+
+            function addDetail(label, value, url) {
+
+                if (!value) return;
+
+                const line = createElement(
+                    "div",
+                    "academic-detail-line"
+                );
+
+                const heading = createElement(
+                    "strong",
+                    "",
+                    label + ": "
+                );
+
+                line.append(heading);
+
+                if (url) {
+                    const link = createElement(
+                        "a",
+                        "",
+                        value
+                    );
+
+                    link.href = url;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+
+                    line.append(link);
+                } else {
+                    line.append(
+                        document.createTextNode(value)
+                    );
+                }
+
+                details.append(line);
+            }
+
+            const badges = createElement(
+                "div",
+                "academic-publication-tags"
+            );
+
+            if (values.category) {
+                badges.append(
+                    createElement(
+                        "span",
+                        "academic-category",
+                        values.category
+                    )
+                );
+            }
+
+            if (values.status) {
+                badges.append(
+                    createElement(
+                        "span",
+                        "academic-status",
+                        values.status
+                    )
+                );
+            }
+
+            if (badges.children.length) {
+                details.append(badges);
+            }
+
+            addDetail("Journal / Book / Conference",
+                values.venue);
+
+            addDetail("Publisher / Organizer",
+                values.publisher);
+
+            addDetail(
+                "Publication Date",
+                [values.month, values.year]
+                    .filter(Boolean).join(" ")
+            );
+
+            addDetail("Volume", values.volume);
+            addDetail("Issue", values.issue);
+            addDetail("Pages / Article No.", values.pages);
+            addDetail("ISSN", values.issn);
+            addDetail("E-ISSN", values.eissn);
+            addDetail("ISBN", values.isbn);
+
+            const doi = (values.doi || "")
+                .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")
+                .replace(/^doi:\s*/i, "")
+                .trim();
+
+            if (doi) {
+                const validDOI =
+                    /^10\.\d{4,9}\/\S+$/.test(doi);
+
+                addDetail(
+                    "DOI",
+                    doi,
+                    validDOI
+                        ? "https://doi.org/" + doi
+                        : null
+                );
+            }
+
+            addDetail("Location", values.location);
+            addDetail("Indexing", values.indexing);
+
+            if (values.website) {
+                try {
+                    const url = new URL(values.website);
+
+                    if (["https:", "http:"]
+                        .includes(url.protocol)) {
+                        addDetail(
+                            "Official Link",
+                            "View Publication",
+                            url.href
+                        );
+                    }
+                } catch (error) {
+                    // Ignore invalid URLs.
+                }
+            }
+
+            const links = paper.querySelector(
+                ".pub-links"
+            );
+
+            if (links) {
+                links.before(details);
+            } else {
+                paper.append(details);
+            }
+
+            // Mark the website draft as changed.
+            change();
+        }
+
+        fields.forEach(field => {
+
+            const wrapper = createElement("label");
+
+            wrapper.style.display = "flex";
+            wrapper.style.flexDirection = "column";
+            wrapper.style.gap = "6px";
+
+            const label = createElement(
+                "span",
+                "",
+                field.label
+            );
+
+            label.style.fontWeight = "600";
+
+            let input;
+
+            if (field.options) {
+
+                input = createElement("select");
+
+                const empty = createElement(
+                    "option",
+                    "",
+                    "-- Select --"
+                );
+
+                empty.value = "";
+
+                input.append(empty);
+
+                field.options.forEach(option => {
+
+                    const opt = createElement(
+                        "option",
+                        "",
+                        option
+                    );
+
+                    opt.value = option;
+                    input.append(opt);
+                });
+
+            } else {
+
+                input = createElement("input");
+
+                input.type = field.type || "text";
+                input.placeholder = field.label;
+
+                if (field.key === "year") {
+                    input.min = "1900";
+                    input.max = "2100";
+                }
+            }
+
+            input.style.width = "100%";
+            input.style.padding = "10px";
+            input.style.border = "1px solid #cbd5e1";
+            input.style.borderRadius = "6px";
+            input.style.boxSizing = "border-box";
+
+            input.value = values[field.key];
+
+            input.addEventListener("change", () => {
+
+                values[field.key] = input.value.trim();
+
+                updatePublication();
+            });
+
+            wrapper.append(label, input);
+
+            grid.append(wrapper);
+        });
+
+        panel.append(grid);
+
+        const saveButton = createElement(
+            "button",
+            "primary",
+            "Save Publication Details"
+        );
+
+        saveButton.type = "button";
+        saveButton.style.marginTop = "16px";
+        saveButton.style.padding = "12px 18px";
+        saveButton.style.background = "#15365b";
+        saveButton.style.color = "#ffffff";
+        saveButton.style.border = "none";
+        saveButton.style.borderRadius = "6px";
+        saveButton.style.cursor = "pointer";
+
+        saveButton.addEventListener("click", () => {
+            updatePublication();
+
+            status(
+                "Publication details saved in draft. " +
+                "Click Publish changes to update the website.",
+                "ok"
+            );
+        });
+
+        panel.append(saveButton);
+
+        card.append(panel);
+    };
+
+})();
